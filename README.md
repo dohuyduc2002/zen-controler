@@ -4,6 +4,10 @@
 
 An MCP server paired with a Firefox browser extension that provides AI assistants with access to tab management, browsing history, and webpage text content.
 
+## Upstream project
+
+Zen Controler builds on [Browser Control MCP](https://github.com/eyalzh/browser-control-mcp), originally created by [eyalzh](https://github.com/eyalzh). This repository adds Zen Browser workspace support and a shared daemon for multiple MCP clients. See the [MIT license](./LICENSE) for the original copyright notice.
+
 ## Features
 
 The MCP server supports the following tools:
