@@ -59,8 +59,9 @@ This is a monorepo with three main components:
 - `common/server-messages.ts`: Messages sent from server to extension
 - `common/extension-messages.ts`: Messages sent from extension to server
 
-### Authentication
-The extension generates a random secret key that must be configured in the MCP server's environment as `EXTENSION_SECRET`. The server connects to the extension on port 8089 (configurable via `EXTENSION_PORT`).
+### Authentication & Multi-session Support
+The extension generates a random secret key that must be configured in the MCP server's environment as `EXTENSION_SECRET`.
+A centralized Hub Daemon on port 8089 connects to the browser extension over a single WebSocket connection and multiplexes requests from any number of concurrent coding CLI sessions (e.g. Claude Code, Cursor, Antigravity, Aider). The daemon is automatically started on demand by any `mcp-server` session and remains running across sessions. The port can be customized via `EXTENSION_PORT`.
 
 ### Development Notes
 - Uses esbuild for extension bundling

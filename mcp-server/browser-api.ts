@@ -9,14 +9,14 @@ import type {
   ExtensionError,
   ScreenshotExtensionMessage,
 } from "@browser-control-mcp/common";
-import { isPortInUse } from "./util";
+import { DEFAULT_WS_PORT } from "./util";
+import { ensureDaemonRunning } from "./daemon-manager";
 import * as crypto from "crypto";
 
-const WS_DEFAULT_PORT = 8089;
-const EXTENSION_RESPONSE_TIMEOUT_MS = 1000;
+const EXTENSION_RESPONSE_TIMEOUT_MS = 25000;
 // Capturing may foreground the tab, wait for it to paint, encode the image and transfer a
 // payload orders of magnitude larger than the other responses.
-const SCREENSHOT_RESPONSE_TIMEOUT_MS = 10000;
+const SCREENSHOT_RESPONSE_TIMEOUT_MS = 30000;
 
 interface ExtensionRequestResolver<T extends ExtensionMessage["resource"]> {
   resource: T;
@@ -26,11 +26,11 @@ interface ExtensionRequestResolver<T extends ExtensionMessage["resource"]> {
 
 export class BrowserAPI {
   private ws: WebSocket | null = null;
-  private wsServers: WebSocket.Server[] = [];
   private sharedSecret: string | null = null;
+  private port: number = DEFAULT_WS_PORT;
 
   // Map to persist the request to the extension. It maps the request correlationId
-  // to a resolver, fulfulling a promise created when sending a message to the extension.
+  // to a resolver, fulfilling a promise created when sending a message to the extension.
   private extensionRequestMap: Map<
     string,
     ExtensionRequestResolver<ExtensionMessage["resource"]>
@@ -44,61 +44,66 @@ export class BrowserAPI {
       );
     }
     this.sharedSecret = secret;
+    this.port = port;
 
-    if (await isPortInUse(port)) {
-      throw new Error(
-        `Configured port ${port} is already in use. Please configure a different port.`
-      );
-    }
+    // Ensure the central hub daemon is running on this port
+    await ensureDaemonRunning(this.port, this.sharedSecret);
 
-    // Bind explicitly to both loopback addresses so Firefox connects regardless of how
-    // it resolves "localhost". On Linux, getaddrinfo("localhost") often returns ::1
-    // before 127.0.0.1; binding only to "localhost" then yields an IPv6-only listener
-    // and IPv4 connect attempts get refused. Listening on 127.0.0.1 *and* ::1 keeps
-    // the server loopback-only (unlike "::"/"0.0.0.0", which would expose external
-    // interfaces), while accepting both IPv4 and IPv6 clients.
-    const hosts = process.env.CONTAINERIZED ? ["0.0.0.0"] : ["127.0.0.1", "::1"];
+    // Connect to the hub daemon as a client
+    await this.connectToDaemon();
+  }
 
-    for (const host of hosts) {
-      const wsServer = new WebSocket.Server({ host, port });
+  private connectToDaemon(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      const wsUrl = `ws://127.0.0.1:${this.port}/client?secret=${encodeURIComponent(this.sharedSecret!)}`;
+      const ws = new WebSocket(wsUrl);
 
-      console.error(`Starting WebSocket server on ${host}:${port}`);
-      wsServer.on("connection", async (connection) => {
-        this.ws = connection;
+      let opened = false;
 
-        console.error("WebSocket connection established on port", port);
-
-        this.ws.on("message", (message) => {
-          const decoded = JSON.parse(message.toString());
-          if (isErrorMessage(decoded)) {
-            this.handleExtensionError(decoded);
-            return;
-          }
-          const signature = this.createSignature(JSON.stringify(decoded.payload));
-          if (signature !== decoded.signature) {
-            console.error("Invalid message signature");
-            return;
-          }
-          this.handleDecodedExtensionMessage(decoded.payload);
-        });
-      });
-      wsServer.on("error", (error) => {
-        console.error(`WebSocket server error on ${host}:${port}:`, error);
+      ws.on("open", () => {
+        opened = true;
+        this.ws = ws;
+        console.error(`Connected to Browser Control Hub Daemon on port ${this.port}`);
+        resolve();
       });
 
-      this.wsServers.push(wsServer);
-    }
+      ws.on("message", (message) => {
+        const decoded = JSON.parse(message.toString());
+        if (isErrorMessage(decoded)) {
+          this.handleExtensionError(decoded);
+          return;
+        }
+        const signature = this.createSignature(JSON.stringify(decoded.payload));
+        if (signature !== decoded.signature) {
+          console.error("Invalid message signature");
+          return;
+        }
+        this.handleDecodedExtensionMessage(decoded.payload);
+      });
+
+      ws.on("error", (error) => {
+        if (!opened) {
+          reject(error);
+        } else {
+          console.error("Error on daemon WebSocket connection:", error);
+        }
+      });
+
+      ws.on("close", () => {
+        this.ws = null;
+      });
+    });
   }
 
   close() {
-    for (const wsServer of this.wsServers) {
-      wsServer.close();
+    if (this.ws) {
+      this.ws.close();
+      this.ws = null;
     }
-    this.wsServers = [];
   }
 
   getSelectedPort() {
-    return this.wsServers[0]?.options.port;
+    return this.port;
   }
 
   async openTab(url: string): Promise<number | undefined> {
@@ -124,6 +129,12 @@ export class BrowserAPI {
     });
     const message = await this.waitForResponse(correlationId, "tabs");
     return message.tabs;
+  }
+
+  async getWorkspaces() {
+    const correlationId = this.sendMessageToExtension({ cmd: "get-workspace-list" });
+    const message = await this.waitForResponse(correlationId, "workspaces");
+    return message.workspaces;
   }
 
   async getBrowserRecentHistory(
@@ -219,7 +230,7 @@ export class BrowserAPI {
 
   private sendMessageToExtension(message: ServerMessage): string {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
-      throw new Error("WebSocket is not open");
+      throw new Error("WebSocket connection to hub daemon is not open");
     }
 
     const correlationId = Math.random().toString(36).substring(2);
@@ -231,7 +242,7 @@ export class BrowserAPI {
       signature: signature,
     };
 
-    // Send the signed message to the extension
+    // Send the signed message to the daemon
     this.ws.send(JSON.stringify(signedMessage));
 
     return correlationId;
@@ -239,7 +250,11 @@ export class BrowserAPI {
 
   private handleDecodedExtensionMessage(decoded: ExtensionMessage) {
     const { correlationId } = decoded;
-    const { resolve, resource } = this.extensionRequestMap.get(correlationId)!;
+    const resolver = this.extensionRequestMap.get(correlationId);
+    if (!resolver) {
+      return;
+    }
+    const { resolve, resource } = resolver;
     if (resource !== decoded.resource) {
       console.error("Resource mismatch:", resource, decoded.resource);
       return;
@@ -250,7 +265,11 @@ export class BrowserAPI {
 
   private handleExtensionError(decoded: ExtensionError) {
     const { correlationId, errorMessage } = decoded;
-    const { reject } = this.extensionRequestMap.get(correlationId)!;
+    const resolver = this.extensionRequestMap.get(correlationId);
+    if (!resolver) {
+      return;
+    }
+    const { reject } = resolver;
     this.extensionRequestMap.delete(correlationId);
     reject(errorMessage);
   }
@@ -281,7 +300,7 @@ function readConfig() {
     secret: process.env.EXTENSION_SECRET,
     port: process.env.EXTENSION_PORT
       ? parseInt(process.env.EXTENSION_PORT, 10)
-      : WS_DEFAULT_PORT,
+      : DEFAULT_WS_PORT,
   };
 }
 

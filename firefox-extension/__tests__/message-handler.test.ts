@@ -252,6 +252,53 @@ describe("MessageHandler", () => {
           tabs: mockTabs,
         });
       });
+
+      it("returns workspace names for ordinary tabs and marks shared essentials", async () => {
+        const snapshot = jest.fn().mockResolvedValue(JSON.stringify({
+          workspaces: [{ id: "space-1", name: "Home" }],
+          tabs: [
+            { id: 123, workspaceId: "space-1", workspaceName: "Home", workspaceScope: "workspace" },
+            { id: 124, workspaceScope: "essential" },
+          ],
+        }));
+        Object.assign(browser, { zenWorkspaces: { snapshot } });
+        (browser.tabs.query as jest.Mock).mockResolvedValue([{ id: 123 }, { id: 124 }]);
+        await messageHandler.handleDecodedMessage({ cmd: "get-tab-list", correlationId: "test" });
+        expect(snapshot).toHaveBeenCalledWith([123, 124]);
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "tabs", correlationId: "test", tabs: [
+            { id: 123, workspaceId: "space-1", workspaceName: "Home", workspaceScope: "workspace" },
+            { id: 124, workspaceScope: "essential" },
+          ],
+        });
+        delete (browser as typeof browser & { zenWorkspaces?: unknown }).zenWorkspaces;
+      });
+
+      it("lists workspace names even when they have no tabs", async () => {
+        Object.assign(browser, { zenWorkspaces: { snapshot: jest.fn().mockResolvedValue(JSON.stringify({
+          workspaces: [{ id: "space-1", name: "Home" }, { id: "space-2", name: "Cooking" }], tabs: [],
+        })) } });
+        await messageHandler.handleDecodedMessage({ cmd: "get-workspace-list", correlationId: "test" });
+        expect(mockClient.sendResourceToServer).toHaveBeenCalledWith({
+          resource: "workspaces", correlationId: "test",
+          workspaces: [{ id: "space-1", name: "Home" }, { id: "space-2", name: "Cooking" }],
+        });
+        delete (browser as typeof browser & { zenWorkspaces?: unknown }).zenWorkspaces;
+      });
+
+      it("does not expose workspace metadata when workspace access is disabled", async () => {
+        const snapshot = jest.fn();
+        Object.assign(browser, { zenWorkspaces: { snapshot } });
+        (browser.storage.local.get as jest.Mock).mockResolvedValue({ config: {
+          secret: "test-secret", ports: [8089], toolSettings: { "get-zen-workspaces": false },
+        } });
+        (browser.tabs.query as jest.Mock).mockResolvedValue([{ id: 123 }]);
+        await messageHandler.handleDecodedMessage({ cmd: "get-tab-list", correlationId: "test" });
+        expect(snapshot).not.toHaveBeenCalled();
+        await expect(messageHandler.handleDecodedMessage({ cmd: "get-workspace-list", correlationId: "test" }))
+          .rejects.toThrow("disabled in extension settings");
+        delete (browser as typeof browser & { zenWorkspaces?: unknown }).zenWorkspaces;
+      });
     });
 
     describe("get-browser-recent-history command", () => {

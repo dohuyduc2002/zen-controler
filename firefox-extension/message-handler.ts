@@ -2,6 +2,7 @@ import type { ServerMessageRequest } from "@browser-control-mcp/common";
 import { WebsocketClient } from "./client";
 import { isCommandAllowed, isDomainInDenyList, COMMAND_TO_TOOL_ID, addAuditLogEntry } from "./extension-config";
 import { hasCaptureConsent, markTabAsAwaitingConsent } from "./capture-consent";
+import { getWorkspaceSnapshot } from "./zen-workspaces";
 
 // Time to let a newly foregrounded tab paint before capturing it
 const TAB_PAINT_DELAY_MS = 250;
@@ -32,6 +33,9 @@ export class MessageHandler {
         break;
       case "get-tab-list":
         await this.sendTabs(req.correlationId);
+        break;
+      case "get-workspace-list":
+        await this.sendWorkspaces(req.correlationId);
         break;
       case "get-browser-recent-history":
         await this.sendRecentHistory(req.correlationId, req.searchQuery);
@@ -133,10 +137,28 @@ export class MessageHandler {
 
   private async sendTabs(correlationId: string): Promise<void> {
     const tabs = await browser.tabs.query({});
+    if (await isCommandAllowed("get-workspace-list")) {
+      try {
+        const snapshot = await getWorkspaceSnapshot(tabs.flatMap(tab => tab.id === undefined ? [] : [tab.id]));
+        const byId = new Map(snapshot.tabs.map(tab => [tab.id, tab]));
+        for (const tab of tabs) {
+          if (tab.id !== undefined) Object.assign(tab, byId.get(tab.id));
+        }
+      } catch (error) {
+        console.warn("Zen workspace metadata unavailable:", error);
+      }
+    }
     await this.client.sendResourceToServer({
       resource: "tabs",
       correlationId,
       tabs,
+    });
+  }
+
+  private async sendWorkspaces(correlationId: string): Promise<void> {
+    const snapshot = await getWorkspaceSnapshot([]);
+    await this.client.sendResourceToServer({
+      resource: "workspaces", correlationId, workspaces: snapshot.workspaces,
     });
   }
 

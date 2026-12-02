@@ -3,6 +3,11 @@
     "name": "Browser Control MCP",
     "version": "1.5.2",
     "description": "An extension that allows a local MCP server to perform actions on the browser.",
+    "browser_specific_settings": {
+      "gecko": {
+        "id": "browser-control-mcp-dev@local"
+      }
+    },
     "permissions": [
         "tabs",
         "tabGroups",
@@ -16,6 +21,16 @@
     ],
     "background": {
       "scripts": ["dist/background.js"]
+    },
+    "experiment_apis": {
+      "zenWorkspaces": {
+        "schema": "zen-workspaces/schema.json",
+        "parent": {
+          "scopes": ["addon_parent"],
+          "paths": [["zenWorkspaces"]],
+          "script": "zen-workspaces/api.js"
+        }
+      }
     },
     "browser_action": {
       "default_icon": "assets/screenshot.svg",

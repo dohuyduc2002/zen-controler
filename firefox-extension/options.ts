@@ -10,6 +10,7 @@ import {
   setDomainDenyList,
   getPorts,
   setPorts,
+  parsePortsString,
   getAuditLog,
   clearAuditLog,
   getToolNameById,
@@ -263,29 +264,8 @@ async function savePorts(event: MouseEvent) {
   }
 
   try {
-    // Parse ports (split by commas and filter out empty values)
     const portsText = portsInput.value.trim();
-    const portStrings = portsText
-      ? portsText
-          .split(",")
-          .map((port) => port.trim())
-          .filter(Boolean)
-      : [];
-
-    // Validate and convert to numbers
-    const ports: number[] = [];
-    for (const portStr of portStrings) {
-      const port = parseInt(portStr, 10);
-      if (isNaN(port) || port < 1 || port > 65535) {
-        throw new Error(`Invalid port number: ${portStr}. Ports must be between 1 and 65535.`);
-      }
-      ports.push(port);
-    }
-
-    // Ensure at least one port is provided
-    if (ports.length === 0) {
-      throw new Error("At least one port must be specified.");
-    }
+    const ports = parsePortsString(portsText);
 
     // Save to storage
     await setPorts(ports);

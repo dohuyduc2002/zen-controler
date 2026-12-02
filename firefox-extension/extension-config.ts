@@ -4,7 +4,7 @@
 
 import { ServerMessageRequest } from "@browser-control-mcp/common/server-messages";
 
-const DEFAULT_WS_PORT = 8089;
+export const DEFAULT_WS_PORT = 8089;
 const AUDIT_LOG_SIZE_LIMIT = 100; // Maximum number of audit log entries to keep
 
 // Define all available tools with their IDs and descriptions
@@ -36,6 +36,11 @@ export const AVAILABLE_TOOLS: ToolInfo[] = [
     description: "Allows the MCP server to access your recent browsing history"
   },
   {
+    id: "get-zen-workspaces",
+    name: "Get Zen Workspaces",
+    description: "Allows the MCP server to list Zen workspace names and IDs"
+  },
+  {
     id: "get-tab-web-content",
     name: "Get Tab Web Content",
     description: "Allows the MCP server to read the content of web pages"
@@ -62,6 +67,7 @@ export const COMMAND_TO_TOOL_ID: Record<ServerMessageRequest["cmd"], string> = {
   "open-tab": "open-browser-tab",
   "close-tabs": "close-browser-tabs",
   "get-tab-list": "get-list-of-open-tabs",
+  "get-workspace-list": "get-zen-workspaces",
   "get-browser-recent-history": "get-recent-browser-history",
   "get-tab-content": "get-tab-web-content",
   "reorder-tabs": "reorder-browser-tabs",
@@ -116,7 +122,7 @@ export async function getConfig(): Promise<ExtensionConfig> {
     config.toolSettings = getDefaultToolSettings();
   }
 
-  if (!config.ports) {
+  if (!config.ports || config.ports.length === 0) {
     config.ports = [DEFAULT_WS_PORT];
   }
   
@@ -257,7 +263,7 @@ export async function isDomainInDenyList(url: string): Promise<boolean> {
  */
 export async function getPorts(): Promise<number[]> {
   const config = await getConfig();
-  return config.ports || [DEFAULT_WS_PORT];
+  return config.ports && config.ports.length > 0 ? config.ports : [DEFAULT_WS_PORT];
 }
 
 /**
@@ -269,6 +275,50 @@ export async function setPorts(ports: number[]): Promise<void> {
   const config = await getConfig();
   config.ports = ports;
   await saveConfig(config);
+}
+
+/**
+ * Parses a ports configuration string into an array of port numbers.
+ * Supports comma-separated ports and ranges, e.g. "8089-8093, 8095".
+ * @param input The string of ports or port ranges
+ * @returns An array of validated, unique port numbers
+ */
+export function parsePortsString(input: string): number[] {
+  const parts = input.split(",").map((p) => p.trim()).filter(Boolean);
+  const ports: number[] = [];
+
+  for (const part of parts) {
+    if (/^\d+\s*-\s*\d+$/.test(part)) {
+      const [startStr, endStr] = part.split("-").map((p) => p.trim());
+      const start = parseInt(startStr, 10);
+      const end = parseInt(endStr, 10);
+      if (isNaN(start) || isNaN(end) || start < 1 || end > 65535 || start > end) {
+        throw new Error(`Invalid port range: ${part}. Ports must be between 1 and 65535.`);
+      }
+      if (end - start > 100) {
+        throw new Error(`Port range too large: ${part}. Maximum allowed range span is 100 ports.`);
+      }
+      for (let p = start; p <= end; p++) {
+        if (!ports.includes(p)) {
+          ports.push(p);
+        }
+      }
+    } else {
+      const port = parseInt(part, 10);
+      if (isNaN(port) || port < 1 || port > 65535 || !/^\d+$/.test(part)) {
+        throw new Error(`Invalid port number: ${part}. Ports must be between 1 and 65535.`);
+      }
+      if (!ports.includes(port)) {
+        ports.push(port);
+      }
+    }
+  }
+
+  if (ports.length === 0) {
+    throw new Error("At least one port must be specified.");
+  }
+
+  return ports;
 }
 
 /**

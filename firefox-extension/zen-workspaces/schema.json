@@ -1,0 +1,15 @@
+[
+  {
+    "namespace": "zenWorkspaces",
+    "functions": [
+      {
+        "name": "snapshot",
+        "type": "function",
+        "async": true,
+        "parameters": [
+          { "name": "tabIds", "type": "array", "items": { "type": "integer" } }
+        ]
+      }
+    ]
+  }
+]

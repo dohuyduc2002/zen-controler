@@ -14,6 +14,7 @@ export class WebsocketClient {
   private reconnectTimer: number | null = null;
   private connectionAttempts: number = 0;
   private messageCallback: ((data: ServerMessageRequest) => void) | null = null;
+  private isConnected: boolean = false;
 
   constructor(port: number, secret: string) {
     this.port = port;
@@ -21,22 +22,26 @@ export class WebsocketClient {
   }
 
   public connect(): void {
-    console.log("Connecting to WebSocket server at port", this.port);
-
     this.socket = new WebSocket(`ws://localhost:${this.port}`);
 
     this.socket.addEventListener("open", () => {
+      this.isConnected = true;
       console.log("Connected to WebSocket server at port", this.port);
       this.connectionAttempts = 0;
     });
 
     this.socket.addEventListener("close", () => {
-      console.log("WebSocket connection closed event at port", this.port);
+      if (this.isConnected) {
+        this.isConnected = false;
+        console.log("WebSocket connection closed at port", this.port);
+      }
       this.connectionAttempts = 0;
     });
 
     this.socket.addEventListener("error", (event) => {
-      console.error("WebSocket error:", event);
+      if (this.isConnected) {
+        console.error("WebSocket error at port", this.port, event);
+      }
     });
 
     this.socket.addEventListener("message", async (event) => {
@@ -129,6 +134,7 @@ export class WebsocketClient {
     }
 
     if (this.socket) {
+      this.isConnected = false;
       this.socket.close();
       this.socket = null;
     }

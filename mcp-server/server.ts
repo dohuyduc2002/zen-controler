@@ -78,12 +78,26 @@ mcpServer.tool(
       }
       return {
         type: "text" as const,
-        text: `tab id=${tab.id}, tab url=${tab.url}, tab title=${tab.title}, last accessed=${lastAccessed}`,
+        text: `tab id=${tab.id}, tab url=${tab.url}, tab title=${tab.title}, last accessed=${lastAccessed}${tab.workspaceScope === "essential" ? ", workspace=Essential (shared)" : tab.workspaceName ? `, workspace=${tab.workspaceName} (id=${tab.workspaceId})` : ", workspace=unknown"}`,
       };
     });
 
     return {
       content: [paginationInfo, ...tabContent],
+    };
+  }
+);
+
+mcpServer.tool(
+  "get-zen-workspaces",
+  "List Zen workspace names and IDs, including workspaces with no visible tabs.",
+  {},
+  async () => {
+    const workspaces = await browserApi.getWorkspaces();
+    return {
+      content: [{ type: "text" as const, text: workspaces.length
+        ? workspaces.map(workspace => `${workspace.name} (id=${workspace.id})`).join("\n")
+        : "No Zen workspaces are available." }],
     };
   }
 );
@@ -282,14 +296,14 @@ mcpServer.tool(
 );
 
 const browserApi = new BrowserAPI();
-browserApi.init().catch((err) => {
-  console.error("Browser API init error", err);
-  process.exit(1);
-});
+async function start() {
+  await browserApi.init();
+  console.error(`Browser API initialized on port ${browserApi.getSelectedPort()}`);
+  await mcpServer.connect(new StdioServerTransport());
+}
 
-const transport = new StdioServerTransport();
-mcpServer.connect(transport).catch((err) => {
-  console.error("MCP Server connection error", err);
+start().catch((err) => {
+  console.error("Browser Control startup error", err);
   process.exit(1);
 });
 

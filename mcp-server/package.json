@@ -8,6 +8,7 @@
   "scripts": {
     "build": "tsc",
     "start": "node dist/server.js",
+    "daemon": "node dist/daemon.js",
     "pack-dxt": "npx @anthropic-ai/dxt pack"
   },
   "license": "MIT",

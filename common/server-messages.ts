@@ -16,6 +16,10 @@ export interface GetTabListServerMessage extends ServerMessageBase {
   cmd: "get-tab-list";
 }
 
+export interface GetWorkspaceListServerMessage extends ServerMessageBase {
+  cmd: "get-workspace-list";
+}
+
 export interface GetBrowserRecentHistoryServerMessage extends ServerMessageBase {
   cmd: "get-browser-recent-history";
   searchQuery?: string;
@@ -58,6 +62,7 @@ export type ServerMessage =
   | OpenTabServerMessage
   | CloseTabsServerMessage
   | GetTabListServerMessage
+  | GetWorkspaceListServerMessage
   | GetBrowserRecentHistoryServerMessage
   | GetTabContentServerMessage
   | ReorderTabsServerMessage

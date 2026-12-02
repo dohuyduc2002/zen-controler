@@ -15,6 +15,7 @@ The MCP server supports the following tools:
 - Read a webpage's text content and links (requires user consent)
 - Find and highlight text in a browser tab (requires user consent)
 - Capture a screenshot of a tab's visible area (requires user consent per tab)
+- List Zen workspace names and IDs and show workspace names on visible tabs
 
 ## Example use-cases:
 
@@ -74,6 +75,17 @@ To install the extension on Firefox as a Temporary Add-on:
 4. Select the `manifest.json` file under the `firefox-extension` folder in this project
 5. The extension's preferences page will open. Copy the secret key to your clipboard. It will be used to configure the MCP server.
 
+The temporary extension includes a Firefox experimental API to read Zen workspace
+metadata. On Zen 1.24.3b, first set `extensions.experiments.enabled` to `true` in
+`about:config`; otherwise Zen rejects the extension as invalid. This preference
+permits privileged experimental APIs in extensions generally, not just this add-on.
+That API runs with browser chrome privileges and uses Zen internals, which
+can change between Zen versions. It reports shared essential tabs separately and
+does not make tabs hidden by Zen's regular WebExtension API accessible. The
+workspace-list tool can be disabled in the extension preferences; disabling it
+also suppresses workspace metadata in tab-list results. The experimental extension
+cannot be signed through the normal Mozilla add-on distribution process.
+
 Alternatively, to install a permanent add-on, you can install the [Browser Control MCP on addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/browser-control-mcp/) and then configure the MCP Server as detailed below.
 
 If you prefer not to run the extension on your personal Firefox browser, an alternative is to download a separate Firefox instance (such as Firefox Developer Edition, available at https://www.mozilla.org/en-US/firefox/developer/).
@@ -91,8 +103,7 @@ After installing the browser extension, add the following configuration to your 
                 "/path/to/repo/mcp-server/dist/server.js"
             ],
             "env": {
-                "EXTENSION_SECRET": "<secret_on_firefox_extension_options_page>",
-                "EXTENSION_PORT": "8089" 
+                "EXTENSION_SECRET": "<secret_on_firefox_extension_options_page>"
             }
         }
     }
@@ -100,7 +111,14 @@ After installing the browser extension, add the following configuration to your 
 ```
 Replace `/path/to/repo` with the correct path.
 
-Set the EXTENSION_SECRET to the value shown on the extension's preferences page in Firefox (you can access it at `about:addons`). You can also set the EXTENSION_PORT environment variable to specify the port that the MCP server will use to communicate with the extension (default is 8089).
+Set the `EXTENSION_SECRET` to the value shown on the extension's preferences page in Firefox (you can access it at `about:addons`).
+
+##### Multiple Coding CLI Sessions
+The MCP server uses a Centralized Hub Daemon architecture:
+- The Firefox extension connects to **a single WebSocket port (`8089`)**.
+- A lightweight background Hub Daemon automatically starts on demand and multiplexes requests from **unlimited concurrent coding CLI sessions** (e.g., multiple Claude Code terminals, Cursor, Antigravity, Aider).
+- When any individual CLI session closes, the daemon remains running in the background so other active and future CLI sessions continue seamlessly without interruption.
+- You can customize the port by setting the `EXTENSION_PORT` environment variable (default is `8089`) and setting the matching port in the extension's preferences page if needed.
 
 It might take a few seconds for the MCP server to connect to the extension.
 

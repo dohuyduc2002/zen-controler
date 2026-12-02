@@ -17,6 +17,19 @@ export interface BrowserTab {
   url?: string;
   title?: string;
   lastAccessed?: number;
+  workspaceId?: string;
+  workspaceName?: string;
+  workspaceScope?: "workspace" | "essential";
+}
+
+export interface ZenWorkspace {
+  id: string;
+  name: string;
+}
+
+export interface WorkspacesExtensionMessage extends ExtensionMessageBase {
+  resource: "workspaces";
+  workspaces: ZenWorkspace[];
 }
 
 export interface TabsExtensionMessage extends ExtensionMessageBase {
@@ -71,6 +84,7 @@ export interface ScreenshotExtensionMessage extends ExtensionMessageBase {
 export type ExtensionMessage =
   | TabContentExtensionMessage
   | TabsExtensionMessage
+  | WorkspacesExtensionMessage
   | OpenedTabIdExtensionMessage
   | BrowserHistoryExtensionMessage
   | ReorderedTabsExtensionMessage
